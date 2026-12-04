@@ -88,7 +88,16 @@ button:disabled { cursor: default; opacity: .53; }
 .console { background: #24201f; color: #f3eadd; box-shadow: 0 12px 26px #35232118; }
 .console header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid #4b413e; }
 .console .service { color: #dbcabe; }
-.log { height: clamp(220px, 34vh, 420px); overflow: auto; padding: 13px 18px; font: 12px/1.8 var(--mono); overflow-wrap: anywhere; }
+.log {
+  height: clamp(220px, 34vh, 420px);
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #8a7369 #24201f;
+  padding: 13px 18px;
+  font: 12px/1.8 var(--mono);
+  overflow-wrap: anywhere;
+}
 #empty { color: #beada1; }
 .entry { display: grid; grid-template-columns: 76px 1fr; gap: 6px; }
 .entry time { color: #beada1; }

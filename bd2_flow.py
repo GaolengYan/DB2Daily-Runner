@@ -20,7 +20,20 @@ from bd2_steps import (
     GROWTH_CHECK_IN, GUILD, GUILD_CHECK_IN, HOME, HOME_NOTICES, LOGIN_BONUS, LOGIN_FLOW, PURCHASE_ERROR,
     RESOURCE_UPDATE, RETURN_HOME_FLOW, TITLE, WifiRequired, await_frame,
 )
-from bd2_sweeps import apply_sweep_settings, load_settings, load_sweep_templates, wait_for_sweep_rows
+from bd2_steps import (
+    ADD_ENHANCE_BUDGET, CLOSE_ENHANCE_RESULT, ENHANCE_ATTEMPTS_MAX, ENHANCE_AUTO_ON,
+    ENHANCE_BUDGET_KNOB, ENHANCE_ONCE, ENHANCE_ONE, ENHANCE_RESULT, ENHANCE_RESULT_ONE,
+    ENHANCE_SELECT, ENHANCE_SETTINGS, ENHANCE_TARGET_SIX, ENHANCE_ZERO, FILTER_R, FIRST_R,
+    MAX_ENHANCE_ATTEMPTS, OPEN_ENHANCE, OPEN_ENHANCE_SETTINGS, OPEN_EQUIPMENT_FILTER, SELECT_FIRST_ENHANCE,
+    SET_ENHANCE_TARGET, TOGGLE_AUTO_DISMANTLE, TOGGLE_WORN_EQUIPMENT,
+)
+from bd2_steps import (
+    CONFIRM_EQUIPMENT_FILTER, EQUIPMENT, EQUIPMENT_FILTER, EXIT_EQUIPMENT, EXIT_REFINE_PANEL,
+    FILTER_APPLIED, FIRST_UR, INVENTORY,
+    OPEN_FIRST_EQUIPMENT, OPEN_REFINE, REFINE_BUTTON, REFINE_COMPLETED, REFINE_DETAIL,
+    REFINE_FILTER_OPTIONS, REFINE_ONCE, REFINE_PANEL, RESET_EQUIPMENT_FILTER, SAVE_EQUIPMENT_FILTER,
+)
+from bd2_sweeps import apply_sweep_settings, load_settings, load_sweep_templates, split_glyphs, wait_for_sweep_rows
 from m0_check import CAPTURE_DIR, GAME_PACKAGE, run_adb, select_device
 
 
@@ -47,6 +60,15 @@ ANCHORS = {
     CRYSTAL_PANEL: Anchor((1050, 100, 1349, 157), 0.91),
     DAILY_PROGRESS: Anchor((1038, 319, 1340, 365), 0.92),
     DAILY_REWARD: Anchor((1060, 187, 1340, 275), 0.91),
+    EQUIPMENT_FILTER: Anchor((1103, 104, 1295, 158), 0.95),
+    REFINE_COMPLETED: Anchor((1488, 52, 1730, 94), 0.91),
+    REFINE_PANEL: Anchor((342, 43, 714, 111), 0.91, white_cutoff=180),
+    REFINE_DETAIL: Anchor((1742, 810, 1870, 854), 0.92),
+    INVENTORY: Anchor((353, 45, 566, 110), 0.92, white_cutoff=180),
+    ENHANCE_RESULT: Anchor((1109, 137, 1292, 190), 0.94),
+    ENHANCE_SETTINGS: Anchor((652, 87, 889, 142), 0.94),
+    ENHANCE_SELECT: Anchor((1068, 923, 1379, 972), 0.94),
+    EQUIPMENT: Anchor((354, 45, 522, 110), 0.92, white_cutoff=180),
     GUILD_CHECK_IN: Anchor((1140, 350, 1260, 388), 0.85, white_cutoff=225),
     CABIN: Anchor((237, 44, 613, 109), 0.91, white_cutoff=190),
     GUILD: Anchor((237, 44, 526, 109), 0.91, white_cutoff=190),
@@ -55,7 +77,20 @@ ANCHORS = {
     FIELD: Anchor((2010, 41, 2255, 124), 0.80),
     TITLE: Anchor((1558, 744, 2131, 825), 0.80),
 }
-BUTTON_ANCHORS = {DAILY_PROCEED_BUTTON: Anchor((1860, 972, 2020, 1022), 0.90)}
+BUTTON_ANCHORS = {
+    DAILY_PROCEED_BUTTON: Anchor((1860, 972, 2020, 1022), 0.90),
+    FILTER_APPLIED: Anchor((2058, 112, 2124, 168), 0.90),
+    FIRST_UR: Anchor((1200, 232, 1246, 268), 0.80),
+    REFINE_BUTTON: Anchor((1848, 946, 1924, 988), 0.92),
+    FIRST_R: Anchor((1214, 231, 1248, 268), 0.86),
+    ENHANCE_ZERO: Anchor((1069, 980, 1194, 1020), 0.97),
+    ENHANCE_ONE: Anchor((1069, 980, 1194, 1020), 0.97),
+    ENHANCE_TARGET_SIX: Anchor((654, 266, 686, 302), 0.96),
+    ENHANCE_ATTEMPTS_MAX: Anchor((654, 440, 731, 478), 0.96),
+    ENHANCE_BUDGET_KNOB: Anchor((1038, 599, 1061, 623), 0.91),
+    ENHANCE_AUTO_ON: Anchor((1665, 767, 1743, 813), 0.96),
+    ENHANCE_RESULT_ONE: Anchor((809, 361, 1574, 409), 0.95),
+}
 
 
 def match_anchor(gray, anchor, template, horizontal_margin=SEARCH_MARGIN):
@@ -197,6 +232,8 @@ def run_flow(device, templates, flow, timeout, cold_start=False):
         raise RuntimeError("Put BD2 in the foreground, or run the login flow first.")
     actions = {step.screen: step for step in flow.steps}
     frame = navigate(device, templates, flow.target, actions, timeout)
+    if flow.equipment_tasks:
+        return run_equipment_tasks(device, templates, timeout, flow.equipment_tasks)
     if flow.return_step is not None:
         actions[flow.target] = flow.return_step
         return navigate(device, templates, HOME, actions, timeout)
@@ -262,6 +299,185 @@ def finish_daily_proceed(device, templates, timeout):
     return return_home_from_daily(device, templates, timeout)
 
 
+def equipment_waiter(device, templates, timeout):
+    def wait_for(state, message, ready=None):
+        return await_frame(
+            device,
+            lambda shot: classify(shot, templates)[0] == state
+            and (ready is None or ready(shot))
+            and device.game_has_focus(),
+            message,
+            timeout=timeout,
+        )
+
+    return wait_for
+
+
+def run_equipment_tasks(device, templates, timeout, tasks):
+    actions = {"refine": refine_equipment, "dismantle": dismantle_equipment}
+    for index, task in enumerate(tasks):
+        try:
+            if index:
+                navigate(device, templates, EQUIPMENT_FILTER, {EQUIPMENT: OPEN_EQUIPMENT_FILTER}, timeout)
+            actions[task](device, templates, timeout)
+        except RuntimeError:
+            if device.game_has_focus():
+                save_frame(device.screenshot(), f"daily_{task}_stopped")
+            raise
+    return navigate(device, templates, HOME, {EQUIPMENT: EXIT_EQUIPMENT}, timeout)
+
+
+def matches_button(shot, templates, name):
+    anchor = BUTTON_ANCHORS[name]
+    score, _ = match_anchor(cv2.cvtColor(shot, cv2.COLOR_BGR2GRAY), anchor, templates[name])
+    return score >= anchor.minimum_score
+
+
+def enabled(shot, x, y):
+    return np.median(shot[y - 5:y + 5, x - 5:x + 5]) > 150
+
+
+def apply_equipment_filter(device, wait_for, options, exclude_worn=False):
+    def selected(shot, step):
+        x, y = step.point
+        blue, _, red = np.median(shot[y - 25:y - 15, x - 40:x - 30], axis=(0, 1))
+        return blue >= 75 and blue - red >= 25
+
+    def worn_checked(shot):
+        blue, _, red = np.median(shot[894:902, 1110:1118], axis=(0, 1))
+        return red - blue > 60
+
+    def filter_ready(shot):
+        return (all(selected(shot, step) for step in options) and enabled(shot, 1750, 956)
+                and (not exclude_worn or not worn_checked(shot)))
+
+    wait_for(EQUIPMENT_FILTER, "未识别到装备筛选面板。")
+    RESET_EQUIPMENT_FILTER.execute(device, (0, 0))
+    wait_for(EQUIPMENT_FILTER, "未确认筛选条件已初始化。",
+             lambda shot: not any(selected(shot, step) for step in options))
+    for step in options:
+        step.execute(device, (0, 0))
+        wait_for(EQUIPMENT_FILTER, f"未确认已选中：{step.label}。", lambda shot: selected(shot, step))
+
+    frame = wait_for(EQUIPMENT_FILTER, "未识别到装备筛选面板。")
+    if exclude_worn and worn_checked(frame):
+        TOGGLE_WORN_EQUIPMENT.execute(device, (0, 0))
+    frame = wait_for(EQUIPMENT_FILTER, "未核对到设定的筛选条件和可用的确认按钮。", filter_ready)
+    if not exclude_worn and enabled(frame, 1520, 956):
+        SAVE_EQUIPMENT_FILTER.execute(device, (0, 0))
+        wait_for(EQUIPMENT_FILTER, "未确认筛选已保存。",
+                 lambda shot: filter_ready(shot) and not enabled(shot, 1520, 956))
+    CONFIRM_EQUIPMENT_FILTER.execute(device, (0, 0))
+
+
+def refine_equipment(device, templates, timeout):
+    def gold_digits(shot):
+        return np.all(shot[62:108, 1990:2210] >= 180, axis=2)
+
+    wait_for = equipment_waiter(device, templates, timeout)
+    apply_equipment_filter(device, wait_for, REFINE_FILTER_OPTIONS)
+    wait_for(EQUIPMENT, "未找到筛选后的第一件 UR 装备。",
+             lambda shot: matches_button(shot, templates, FILTER_APPLIED)
+             and matches_button(shot, templates, FIRST_UR))
+    OPEN_FIRST_EQUIPMENT.execute(device, (0, 0))
+    wait_for(REFINE_DETAIL, "第一件装备没有可用的「精炼」按钮。",
+             lambda shot: enabled(shot, 1750, 840))
+    OPEN_REFINE.execute(device, (0, 0))
+    frame = wait_for(REFINE_PANEL, "未找到右下角可用的单次「精炼」按钮。",
+                     lambda shot: matches_button(shot, templates, REFINE_BUTTON) and enabled(shot, 2050, 968))
+    before = gold_digits(frame)
+    REFINE_ONCE.execute(device, (0, 0))
+    result = await_frame(
+        device,
+        lambda shot: device.game_has_focus() and (
+            classify(shot, templates)[0] == REFINE_COMPLETED
+            or (classify(shot, templates)[0] == REFINE_PANEL
+                and np.count_nonzero(before != gold_digits(shot)) >= 30)
+        ),
+        "已点击一次「精炼」，但未确认任务提示或金币扣除。请核对游戏画面。",
+        timeout=timeout,
+    )
+    print("已确认完成一次装备精炼。", flush=True)
+    save_frame(result, "daily_refine_result")
+    panel = await_frame(
+        device,
+        lambda shot: classify(shot, templates)[0] == REFINE_PANEL and device.game_has_focus(),
+        "精炼已完成，但未确认精炼面板的返回入口。",
+        timeout=timeout,
+    )
+    _, offset = classify(panel, templates)
+    EXIT_REFINE_PANEL.execute(device, offset)
+    return wait_for(EQUIPMENT, "精炼已完成，但返回后未识别到装备列表。")
+
+
+def dismantle_equipment(device, templates, timeout):
+    wait_for = equipment_waiter(device, templates, timeout)
+
+    def matches(shot, name):
+        return matches_button(shot, templates, name)
+
+    def budget_knob(shot):
+        anchor = BUTTON_ANCHORS[ENHANCE_BUDGET_KNOB]
+        gray = cv2.cvtColor(shot, cv2.COLOR_BGR2GRAY)
+        score, (dx, _) = match_anchor(gray, anchor, templates[ENHANCE_BUDGET_KNOB], horizontal_margin=610)
+        return 1049 + dx if score >= anchor.minimum_score and -4 <= dx <= 605 else None
+
+    def budget_amount(shot):
+        return np.all(shot[638:678, 703:1070] >= 170, axis=2)
+
+    def estimate_within_budget(shot):
+        # Auto-dismantle replaces the slider with a fixed displayed cost.
+        amount = np.all(shot[682:721, 703:1060] >= 170, axis=2)
+        digits = [glyph for glyph in split_glyphs(amount) if glyph.any(axis=1).sum() >= 16]
+        return 1 <= len(digits) <= 5
+
+    apply_equipment_filter(device, wait_for, (FILTER_R,), exclude_worn=True)
+    wait_for(EQUIPMENT, "没找到未穿戴的 R 装备。",
+             lambda shot: matches(shot, FILTER_APPLIED) and matches(shot, FIRST_R))
+    OPEN_ENHANCE.execute(device, (0, 0))
+    wait_for(ENHANCE_SELECT, "未确认强化列表从 0 件开始，或首件装备不是 R。",
+             lambda shot: matches(shot, ENHANCE_ZERO) and matches(shot, FIRST_R))
+    SELECT_FIRST_ENHANCE.execute(device, (0, 0))
+    wait_for(ENHANCE_SELECT, "未确认只选中一件装备。", lambda shot: matches(shot, ENHANCE_ONE))
+    OPEN_ENHANCE_SETTINGS.execute(device, (0, 0))
+
+    frame = wait_for(ENHANCE_SETTINGS, "未打开强化设置。")
+    if matches(frame, ENHANCE_AUTO_ON):
+        TOGGLE_AUTO_DISMANTLE.execute(device, (0, 0))
+        wait_for(ENHANCE_SETTINGS, "无法恢复金额上限设置。", lambda shot: budget_knob(shot) is not None
+                 and not matches(shot, ENHANCE_AUTO_ON))
+    SET_ENHANCE_TARGET.execute(device, (0, 0))
+    wait_for(ENHANCE_SETTINGS, "未确认目标强化值为 6。", lambda shot: matches(shot, ENHANCE_TARGET_SIX))
+    MAX_ENHANCE_ATTEMPTS.execute(device, (0, 0))
+    frame = wait_for(ENHANCE_SETTINGS, "未确认尝试次数已设为 Max 或无法定位金额滑块。",
+                     lambda shot: matches(shot, ENHANCE_ATTEMPTS_MAX) and budget_knob(shot) is not None)
+    device.swipe((budget_knob(frame), 611), (1025, 611), 500)
+    frame = wait_for(ENHANCE_SETTINGS, "未确认金额滑块已拉到最低。",
+                     lambda shot: (budget_knob(shot) or 2000) <= 1053)
+    minimum_amount = budget_amount(frame)
+    ADD_ENHANCE_BUDGET.execute(device, (0, 0))
+    wait_for(ENHANCE_SETTINGS, "点击 +100,000 后未确认金额更新。",
+             lambda shot: np.count_nonzero(budget_amount(shot) != minimum_amount) >= 30)
+    TOGGLE_AUTO_DISMANTLE.execute(device, (0, 0))
+    wait_for(ENHANCE_SETTINGS, "未核对到自动分解、目标 +6 或低于 100,000 金币的预计费用。",
+             lambda shot: matches(shot, ENHANCE_AUTO_ON) and matches(shot, ENHANCE_TARGET_SIX)
+             and estimate_within_budget(shot) and enabled(shot, 1236, 970))
+    ENHANCE_ONCE.execute(device, (0, 0))
+
+    return finish_daily_dismantle(device, templates, timeout)
+
+
+def finish_daily_dismantle(device, templates, timeout):
+    result = equipment_waiter(device, templates, timeout)(
+        ENHANCE_RESULT, "未确认恰好一件装备达到目标并已自动分解，请核对游戏结果。",
+        lambda shot: matches_button(shot, templates, ENHANCE_RESULT_ONE),
+    )
+    print("已确认一件 R 装备强化并分解。", flush=True)
+    save_frame(result, "daily_dismantle_result")
+    CLOSE_ENHANCE_RESULT.execute(device, (0, 0))
+    return equipment_waiter(device, templates, timeout)(EQUIPMENT, "关闭强化结果后未识别到装备列表。")
+
+
 def login_to_home(device, templates, timeout, cold_start=False):
     return run_flow(device, templates, LOGIN_FLOW, timeout, cold_start)
 
@@ -298,7 +514,8 @@ def main():
         flow = FLOWS[name]
         print(f"Running flow: {name}.", flush=True)
         frame = run_flow(device, templates, flow, args.timeout, args.cold_start and index == 0)
-        save_frame(frame, name.replace("-", "_") if flow.final_tap or flow.return_step else flow.target)
+        save_frame(frame, name.replace("-", "_") if flow.final_tap or flow.return_step or flow.equipment_tasks
+                   else flow.target)
 
 
 if __name__ == "__main__":

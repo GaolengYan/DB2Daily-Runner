@@ -34,6 +34,9 @@ LABELS = {
     "return-home": "返回主界面",
     "cabin": "我的小屋",
     "guild": "公会",
+    "daily-refine": "每日精炼任务",
+    "daily-dismantle": "每日分解装备任务",
+    "daily-equipment": "每日装备任务 · 精炼和分解",
 }
 
 
