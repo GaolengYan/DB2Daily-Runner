@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BD2 Daily Runner</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div class="brand">BD2 <span>DAILY RUNNER</span></div>
+      <div class="service"><i id="server-lamp"></i><span id="server-state">连接中</span></div>
+    </header>
+
+    <h1>自动化控制台</h1>
+    <div class="overview">
+      <section class="status" aria-labelledby="device-title">
+        <h2 id="device-title">手机连接</h2>
+        <div id="usb-state" class="status-value" role="status">正在检测</div>
+        <p id="usb-detail">通过 USB ADB 检测设备。</p>
+      </section>
+      <section class="status" aria-labelledby="game-title">
+        <h2 id="game-title">棕色尘埃 2</h2>
+        <div id="game-state" class="status-value" role="status">正在检测</div>
+        <button id="launch" type="button" class="secondary" disabled>打开 DB2 <span aria-hidden="true">↗</span></button>
+      </section>
+    </div>
+
+    <section class="controls" aria-labelledby="flow-title">
+      <h2 id="flow-title">自动化流程</h2>
+      <div class="run-row">
+        <select id="flow" aria-label="选择自动化流程">
+          <option value="all">登录 → 打开每日结算</option>
+          <option value="login">登录到主界面</option>
+          <option value="daily">打开每日结算</option>
+          <option value="daily-proceed">每日结算 · 一键进行</option>
+          <option value="return-home">从每日结算返回</option>
+          <option value="cabin">我的小屋</option>
+          <option value="guild">公会</option>
+        </select>
+        <button id="run" type="button" class="primary" disabled>运行流程 <span aria-hidden="true">→</span></button>
+      </div>
+    </section>
+
+    <form id="sweep-form" class="sweep-settings" aria-labelledby="sweep-title">
+      <header class="sweep-header">
+        <h2 id="sweep-title">每日扫荡次数</h2>
+        <p>保存后，运行每日结算流程时应用。</p>
+      </header>
+      <div class="sweep-groups">
+        <fieldset id="rice-fields" disabled>
+          <legend>米饭副本</legend>
+          <output id="rice-budget" class="budget" aria-live="polite">正在读取预算</output>
+          <div class="sweep-fields">
+            <label>狩猎场<input name="hunting" type="number" min="0" step="1" value="0" required></label>
+            <label>哥布林遗迹<input name="goblin" type="number" min="0" step="1" value="0" required></label>
+            <label>史莱姆王国<input name="slime" type="number" min="0" step="1" value="0" required></label>
+          </div>
+        </fieldset>
+        <fieldset id="torch-fields" disabled>
+          <legend>火把副本</legend>
+          <output id="torch-budget" class="budget" aria-live="polite">正在读取预算</output>
+          <div class="sweep-fields">
+            <label>圣石洞穴<input name="crystal" type="number" min="0" step="1" value="0" required></label>
+          </div>
+        </fieldset>
+      </div>
+      <div class="sweep-footer">
+        <p id="sweep-message" role="status">正在读取设置。</p>
+        <button id="save-sweep" type="submit" class="secondary" disabled>保存次数</button>
+      </div>
+    </form>
+
+    <section class="console" aria-labelledby="log-title">
+      <header>
+        <h2 id="log-title">运行日志</h2>
+        <div class="service"><i id="job-lamp"></i><span id="job-state" role="status">待运行</span></div>
+      </header>
+      <div id="log" class="log" role="log" aria-label="实时运行日志" tabindex="0">
+        <p id="empty">等待操作，运行日志将在这里实时显示。</p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
