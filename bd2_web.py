@@ -14,7 +14,7 @@ from threading import Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
 from bd2_flow import WIFI_REQUIRED_EXIT, Device
-from bd2_steps import FLOWS, WifiRequired
+from bd2_steps import FLOWS, FLOW_SEQUENCES, WifiRequired
 from bd2_sweeps import RESOURCE_PER_SWEEP, RICE_LIMIT, TORCH_LIMIT, load_settings, save_settings
 from m0_check import GAME_PACKAGE, run_adb
 
@@ -28,12 +28,15 @@ STATIC = {
 LABELS = {
     "launch": "打开 DB2",
     "all": "登录 → 打开每日结算",
+    "daily-routine": "完整每日流程",
     "login": "登录到主界面",
     "daily": "打开每日结算",
     "daily-proceed": "每日结算 · 一键进行",
     "return-home": "返回主界面",
     "cabin": "我的小屋",
     "guild": "公会",
+    "mail": "领取邮件",
+    "mirror": "镜中之战",
     "daily-refine": "每日精炼任务",
     "daily-dismantle": "每日分解装备任务",
     "daily-equipment": "每日装备任务 · 精炼和分解",
@@ -218,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
             self.save_sweep_settings()
             return
         action = urlsplit(self.path).path.removeprefix("/api/action/")
-        if action not in ("launch", "all", *FLOWS) or self.path != f"/api/action/{action}":
+        if action not in ("launch", *FLOW_SEQUENCES, *FLOWS) or self.path != f"/api/action/{action}":
             self.send_json(404, {"error": "未知操作。"})
         elif not self.server.console.start(action):
             self.send_json(409, {"error": "已有操作在运行，请等待完成。"})

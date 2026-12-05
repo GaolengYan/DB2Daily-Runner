@@ -35,7 +35,7 @@ let savingSweeps = false;
 function buttons() {
   $("launch").disabled = !usbReady || game === "foreground" || running || starting;
   $("run").disabled = !usbReady || running || starting ||
-    (game !== "foreground" && !["login", "all"].includes($("flow").value));
+    (game !== "foreground" && !["login", "all", "daily-routine"].includes($("flow").value));
   $("flow").disabled = running || starting;
 }
 

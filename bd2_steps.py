@@ -8,6 +8,7 @@ PURCHASE_ERROR = "purchase_error"
 RESOURCE_UPDATE = "resource_update"
 TITLE = "title"
 FIELD = "mirror_wars"
+RANK_PROMOTION = "rank_promotion"
 GROWTH_CHECK_IN = "growth_check_in"
 ANNIVERSARY_CHECK_IN = "anniversary_check_in"
 LOGIN_BONUS = "login_bonus"
@@ -16,6 +17,9 @@ HOME = "home"
 CABIN = "cabin"
 GUILD = "guild"
 GUILD_CHECK_IN = "guild_check_in"
+MAIL = "mail"
+MAIL_EMPTY = "mail_empty"
+MAIL_CLAIM_BUTTON = "mail_claim_button"
 DAILY = "daily_collection"
 DAILY_PROGRESS = "daily_progress"
 DAILY_REWARD = "daily_reward"
@@ -26,6 +30,7 @@ EQUIPMENT = "equipment"
 EQUIPMENT_FILTER = "equipment_filter"
 REFINE_DETAIL = "refine_detail"
 REFINE_PANEL = "refine_panel"
+REFINE_FINISHED_PANEL = "refine_finished_panel"
 REFINE_COMPLETED = "refine_completed"
 FILTER_APPLIED = "filter_applied"
 FIRST_UR = "first_ur"
@@ -41,6 +46,15 @@ ENHANCE_BUDGET_KNOB = "enhance_budget_knob"
 ENHANCE_AUTO_ON = "enhance_auto_on"
 ENHANCE_RESULT_ONE = "enhance_result_one"
 FIRST_R = "first_r"
+CHALLENGES = "challenges"
+MIRROR_LOBBY = "mirror_lobby"
+MIRROR_AUTO = "mirror_auto"
+MIRROR_MULTIPLIER = "mirror_multiplier"
+MIRROR_SUMMARY = "mirror_summary"
+MIRROR_RESULT = "mirror_result"
+MIRROR_FORTY = "mirror_forty"
+MIRROR_ONCE = "mirror_once"
+MIRROR_ENTRY = "mirror_entry"
 
 
 class WifiRequired(RuntimeError):
@@ -87,6 +101,7 @@ ACKNOWLEDGE_PURCHASE_ERROR = TapStep(
 DOWNLOAD_UPDATE = DownloadUpdateStep(RESOURCE_UPDATE, "点击资源更新的「下载」", (1327, 890), max_attempts=1, extra_wait=600)
 START_GAME = TapStep(TITLE, "Touch to Start", (1845, 785), 30)
 ENTER_HOME = TapStep(FIELD, "Open Home from Mirror Wars", (2219, 88), 7)
+DISMISS_RANK_PROMOTION = TapStep(RANK_PROMOTION, "确认段位晋级提示", (1200, 968), 7)
 DISMISS_HOME_POPUPS = tuple(
     TapStep(screen, "点击弹窗外侧空白", (70, 590), retry_after=3)
     for screen in (GROWTH_CHECK_IN, ANNIVERSARY_CHECK_IN, LOGIN_BONUS, HOME_NOTICES)
@@ -98,6 +113,9 @@ RETURN_FROM_CABIN = TapStep(CABIN, "从我的小屋返回", (258, 76), max_attem
 ENTER_GUILD = TapStep(HOME, "点击「公会」", (541, 225), max_attempts=1)
 DISMISS_GUILD_CHECK_IN = TapStep(GUILD_CHECK_IN, "关闭公会签到提示", (258, 76), max_attempts=1)
 RETURN_FROM_GUILD = TapStep(GUILD, "从公会返回", (258, 76), max_attempts=1)
+ENTER_MAIL = TapStep(HOME, "打开邮件", (1930, 85), max_attempts=1)
+CLAIM_MAIL = TapStep(MAIL, "点击邮件「全部领取」", (2045, 970), max_attempts=1)
+RETURN_FROM_MAIL = TapStep(MAIL, "从邮箱返回主界面", (258, 76), max_attempts=1)
 DAILY_PROCEED = TapStep(DAILY, "点击「一键进行」", (1940, 1000))
 DISMISS_DAILY_REWARD = TapStep(DAILY_REWARD, "点击奖励画面的外侧蒙版", (70, 850), max_attempts=1)
 ENTER_INVENTORY = TapStep(HOME, "点击「背包」", (555, 935), max_attempts=1)
@@ -128,6 +146,16 @@ ADD_ENHANCE_BUDGET = TapStep(ENHANCE_SETTINGS, "金额上限增加 100,000", (16
 TOGGLE_AUTO_DISMANTLE = TapStep(ENHANCE_SETTINGS, "切换自动分解", (1705, 789))
 ENHANCE_ONCE = TapStep(ENHANCE_SETTINGS, "提交一次强化并自动分解", (1328, 973))
 CLOSE_ENHANCE_RESULT = TapStep(ENHANCE_RESULT, "确认强化与分解结果", (1200, 931), max_attempts=1)
+OPEN_CHALLENGES = TapStep(DAILY, "打开挑战玩法", (263, 375), max_attempts=1)
+GO_MIRROR_FIELD = TapStep(CHALLENGES, "前往镜中之战", (2080, 232), max_attempts=1)
+OPEN_MIRROR_AUTO = TapStep(MIRROR_LOBBY, "打开自动战斗", (1800, 910), max_attempts=1)
+OPEN_MULTIPLIER = TapStep(MIRROR_AUTO, "设置鲜血鸡尾酒消耗量", (1725, 245), max_attempts=1)
+MAX_MULTIPLIER = TapStep(MIRROR_MULTIPLIER, "选择 40 倍", (1540, 535), max_attempts=1)
+CONFIRM_MULTIPLIER = TapStep(MIRROR_MULTIPLIER, "确认消耗倍数", (1320, 865), max_attempts=1)
+MIN_MIRROR_BATTLES = TapStep(MIRROR_AUTO, "设置自动战斗一次", (800, 704), max_attempts=1)
+START_MIRROR_BATTLE = TapStep(MIRROR_AUTO, "开始一次 40 倍镜中之战", (1320, 965), max_attempts=1)
+CLOSE_MIRROR_SUMMARY = TapStep(MIRROR_SUMMARY, "关闭战斗结果汇总", (1545, 188), max_attempts=1)
+LEAVE_MIRROR_RESULT = TapStep(MIRROR_RESULT, "离开战斗结果", (2100, 975), max_attempts=1)
 
 
 @dataclass(frozen=True)
@@ -142,7 +170,8 @@ class Flow:
 
 LOGIN_FLOW = Flow(
     HOME,
-    (ACKNOWLEDGE_PURCHASE_ERROR, DOWNLOAD_UPDATE, START_GAME, ENTER_HOME, *DISMISS_HOME_POPUPS, RETURN_HOME),
+    (ACKNOWLEDGE_PURCHASE_ERROR, DOWNLOAD_UPDATE, START_GAME, DISMISS_RANK_PROMOTION,
+     ENTER_HOME, *DISMISS_HOME_POPUPS, RETURN_HOME),
     launch_game=True,
 )
 DAILY_FLOW = Flow(DAILY, (ENTER_DAILY,))
@@ -150,6 +179,8 @@ DAILY_PROCEED_FLOW = Flow(DAILY, (ENTER_DAILY,), final_tap=(DAILY_PROCEED, DAILY
 RETURN_HOME_FLOW = Flow(HOME, (RETURN_HOME,))
 CABIN_FLOW = Flow(CABIN, (ENTER_CABIN,), return_step=RETURN_FROM_CABIN)
 GUILD_FLOW = Flow(GUILD, (ENTER_GUILD, DISMISS_GUILD_CHECK_IN), return_step=RETURN_FROM_GUILD)
+MAIL_FLOW = Flow(MAIL, (ENTER_MAIL,))
+MIRROR_FLOW = Flow(CHALLENGES, (ENTER_DAILY, OPEN_CHALLENGES))
 EQUIPMENT_STEPS = (ENTER_INVENTORY, ENTER_EQUIPMENT, OPEN_EQUIPMENT_FILTER)
 REFINE_FLOW = Flow(EQUIPMENT_FILTER, EQUIPMENT_STEPS, equipment_tasks=("refine",))
 DISMANTLE_FLOW = Flow(EQUIPMENT_FILTER, EQUIPMENT_STEPS, equipment_tasks=("dismantle",))
@@ -162,7 +193,14 @@ FLOWS = {
     "return-home": RETURN_HOME_FLOW,
     "cabin": CABIN_FLOW,
     "guild": GUILD_FLOW,
+    "mail": MAIL_FLOW,
+    "mirror": MIRROR_FLOW,
     "daily-refine": REFINE_FLOW,
     "daily-dismantle": DISMANTLE_FLOW,
     "daily-equipment": DAILY_EQUIPMENT_FLOW,
+}
+
+FLOW_SEQUENCES = {
+    "all": ("login", "daily"),
+    "daily-routine": ("login", "cabin", "guild", "daily-equipment", "mirror", "daily-proceed"),
 }

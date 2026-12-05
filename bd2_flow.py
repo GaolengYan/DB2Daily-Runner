@@ -16,9 +16,17 @@ import numpy as np
 from bd2_crystals import select_lowest_crystal_cave
 from bd2_steps import (
     ANNIVERSARY_CHECK_IN, CABIN, CRYSTAL_PANEL, DAILY, DAILY_FLOW, DAILY_PROCEED_BUTTON, DAILY_PROGRESS,
-    DAILY_REWARD, DISMISS_DAILY_REWARD, FIELD, FLOWS,
+    DAILY_REWARD, DISMISS_DAILY_REWARD, FIELD, FLOWS, FLOW_SEQUENCES,
     GROWTH_CHECK_IN, GUILD, GUILD_CHECK_IN, HOME, HOME_NOTICES, LOGIN_BONUS, LOGIN_FLOW, PURCHASE_ERROR,
-    RESOURCE_UPDATE, RETURN_HOME_FLOW, TITLE, WifiRequired, await_frame,
+    RESOURCE_UPDATE, RETURN_HOME_FLOW, TITLE, RANK_PROMOTION, REFINE_FINISHED_PANEL, WifiRequired, await_frame,
+    MAIL, MAIL_EMPTY, MAIL_CLAIM_BUTTON, MAIL_FLOW, CLAIM_MAIL, RETURN_FROM_MAIL,
+)
+from bd2_steps import (
+    CHALLENGES, MIRROR_FLOW, MIRROR_LOBBY, MIRROR_AUTO, MIRROR_MULTIPLIER,
+    MIRROR_SUMMARY, MIRROR_RESULT, MIRROR_FORTY, MIRROR_ONCE, GO_MIRROR_FIELD,
+    OPEN_MIRROR_AUTO, OPEN_MULTIPLIER, MAX_MULTIPLIER, CONFIRM_MULTIPLIER,
+    MIN_MIRROR_BATTLES, START_MIRROR_BATTLE, CLOSE_MIRROR_SUMMARY, LEAVE_MIRROR_RESULT,
+    DISMISS_RANK_PROMOTION, ENTER_HOME, MIRROR_ENTRY,
 )
 from bd2_steps import (
     ADD_ENHANCE_BUDGET, CLOSE_ENHANCE_RESULT, ENHANCE_ATTEMPTS_MAX, ENHANCE_AUTO_ON,
@@ -53,6 +61,7 @@ class Anchor:
 ANCHORS = {
     PURCHASE_ERROR: Anchor((913, 356, 1486, 612), 0.84),
     RESOURCE_UPDATE: Anchor((1010, 176, 1390, 314), 0.91),
+    RANK_PROMOTION: Anchor((1115, 851, 1287, 896), 0.91),
     GROWTH_CHECK_IN: Anchor((430, 494, 828, 570), 0.89),
     ANNIVERSARY_CHECK_IN: Anchor((476, 316, 948, 624), 0.89),
     LOGIN_BONUS: Anchor((431, 558, 704, 819), 0.89),
@@ -63,7 +72,15 @@ ANCHORS = {
     EQUIPMENT_FILTER: Anchor((1103, 104, 1295, 158), 0.95),
     REFINE_COMPLETED: Anchor((1488, 52, 1730, 94), 0.91),
     REFINE_PANEL: Anchor((342, 43, 714, 111), 0.91, white_cutoff=180),
+    REFINE_FINISHED_PANEL: Anchor((1390, 947, 1550, 991), 0.92),
     REFINE_DETAIL: Anchor((1742, 810, 1870, 854), 0.92),
+    MAIL: Anchor((342, 43, 618, 112), 0.91, white_cutoff=180),
+    CHALLENGES: Anchor((350, 44, 620, 112), 0.91, white_cutoff=180),
+    MIRROR_MULTIPLIER: Anchor((980, 205, 1424, 258), 0.93),
+    MIRROR_AUTO: Anchor((651, 103, 833, 159), 0.93),
+    MIRROR_SUMMARY: Anchor((1054, 212, 1348, 274), 0.93),
+    MIRROR_RESULT: Anchor((1990, 942, 2202, 1003), 0.92),
+    MIRROR_LOBBY: Anchor((1740, 935, 1870, 990), 0.90),
     INVENTORY: Anchor((353, 45, 566, 110), 0.92, white_cutoff=180),
     ENHANCE_RESULT: Anchor((1109, 137, 1292, 190), 0.94),
     ENHANCE_SETTINGS: Anchor((652, 87, 889, 142), 0.94),
@@ -82,6 +99,11 @@ BUTTON_ANCHORS = {
     FILTER_APPLIED: Anchor((2058, 112, 2124, 168), 0.90),
     FIRST_UR: Anchor((1200, 232, 1246, 268), 0.80),
     REFINE_BUTTON: Anchor((1848, 946, 1924, 988), 0.92),
+    MAIL_EMPTY: Anchor((1406, 572, 1648, 616), 0.90),
+    MAIL_CLAIM_BUTTON: Anchor((1975, 947, 2110, 985), 0.90),
+    MIRROR_FORTY: Anchor((1618, 220, 1702, 264), 0.92),
+    MIRROR_ONCE: Anchor((1108, 762, 1302, 808), 0.92),
+    MIRROR_ENTRY: Anchor((386, 178, 598, 225), 0.91),
     FIRST_R: Anchor((1214, 231, 1248, 268), 0.86),
     ENHANCE_ZERO: Anchor((1069, 980, 1194, 1020), 0.97),
     ENHANCE_ONE: Anchor((1069, 980, 1194, 1020), 0.97),
@@ -110,6 +132,10 @@ def classify(frame, templates):
     for state, anchor in ANCHORS.items():
         score, offset = match_anchor(gray, anchor, templates[state])
         if score >= anchor.minimum_score:
+            if state == CHALLENGES:
+                entry_score, _ = match_anchor(gray, BUTTON_ANCHORS[MIRROR_ENTRY], templates[MIRROR_ENTRY])
+                if entry_score < BUTTON_ANCHORS[MIRROR_ENTRY].minimum_score:
+                    continue
             return state, offset
     return None, (0, 0)
 
@@ -232,6 +258,15 @@ def run_flow(device, templates, flow, timeout, cold_start=False):
         raise RuntimeError("Put BD2 in the foreground, or run the login flow first.")
     actions = {step.screen: step for step in flow.steps}
     frame = navigate(device, templates, flow.target, actions, timeout)
+    if flow is MIRROR_FLOW:
+        try:
+            return mirror_battle(device, templates, timeout)
+        except RuntimeError:
+            if device.game_has_focus():
+                save_frame(device.screenshot(), "mirror_stopped")
+            raise
+    if flow is MAIL_FLOW:
+        return claim_mail(device, templates, frame, timeout)
     if flow.equipment_tasks:
         return run_equipment_tasks(device, templates, timeout, flow.equipment_tasks)
     if flow.return_step is not None:
@@ -297,6 +332,59 @@ def finish_daily_proceed(device, templates, timeout):
         "点击蒙版后未回到每日结算页。", timeout=timeout,
     )
     return return_home_from_daily(device, templates, timeout)
+
+
+def claim_mail(device, templates, frame, timeout):
+    if matches_button(frame, templates, MAIL_EMPTY):
+        print("普通邮箱没有待领取邮件。", flush=True)
+    else:
+        if not matches_button(frame, templates, MAIL_CLAIM_BUTTON) or not enabled(frame, 1940, 970):
+            raise RuntimeError("未识别到可用的邮件「全部领取」按钮。")
+        CLAIM_MAIL.execute(device, (0, 0))
+        result = await_frame(
+            device, lambda shot: device.game_has_focus() and classify(shot, templates)[0] == DAILY_REWARD,
+            "已点击全部领取，但未看到奖励画面，请核对邮箱。", timeout=timeout,
+        )
+        save_frame(result, "mail_reward")
+        DISMISS_DAILY_REWARD.execute(device, (0, 0))
+        await_frame(device, lambda shot: device.game_has_focus() and classify(shot, templates)[0] == MAIL,
+                    "关闭邮件奖励后未返回邮箱。", timeout=timeout)
+    return navigate(device, templates, HOME, {MAIL: RETURN_FROM_MAIL}, timeout)
+
+
+def mirror_battle(device, templates, timeout):
+    wait_for = equipment_waiter(device, templates, timeout)
+    GO_MIRROR_FIELD.execute(device, (0, 0))
+    wait_for(FIELD, "未进入镜中之战场景。")
+    print("向左下移动进入镜中之战。", flush=True)
+    device.swipe((435, 784), (345, 880), 1200)
+    wait_for(MIRROR_LOBBY, "移动后未进入镜中之战界面。")
+    OPEN_MIRROR_AUTO.execute(device, (0, 0))
+    wait_for(MIRROR_AUTO, "未打开自动战斗设置。")
+    OPEN_MULTIPLIER.execute(device, (0, 0))
+    wait_for(MIRROR_MULTIPLIER, "未打开鲜血鸡尾酒消耗设置。")
+    MAX_MULTIPLIER.execute(device, (0, 0))
+    wait_for(MIRROR_MULTIPLIER, "未确认消耗倍数设置。")
+    CONFIRM_MULTIPLIER.execute(device, (0, 0))
+    wait_for(MIRROR_AUTO, "未确认鲜血鸡尾酒消耗为 40 倍。",
+             lambda shot: matches_button(shot, templates, MIRROR_FORTY))
+    MIN_MIRROR_BATTLES.execute(device, (0, 0))
+    wait_for(MIRROR_AUTO, "未确认 40 倍、自动战斗 1 次。",
+             lambda shot: matches_button(shot, templates, MIRROR_FORTY)
+             and matches_button(shot, templates, MIRROR_ONCE))
+    START_MIRROR_BATTLE.execute(device, (0, 0))
+    result = await_frame(
+        device,
+        lambda shot: device.game_has_focus() and classify(shot, templates)[0] in (MIRROR_SUMMARY, MIRROR_RESULT),
+        "战斗已开始，但未识别到战斗结果，请检查游戏画面。", timeout=timeout,
+    )
+    save_frame(result, "mirror_battle_result")
+    return navigate(
+        device, templates, HOME,
+        {MIRROR_SUMMARY: CLOSE_MIRROR_SUMMARY, MIRROR_RESULT: LEAVE_MIRROR_RESULT,
+         RANK_PROMOTION: DISMISS_RANK_PROMOTION, FIELD: ENTER_HOME},
+        timeout,
+    )
 
 
 def equipment_waiter(device, templates, timeout):
@@ -401,11 +489,13 @@ def refine_equipment(device, templates, timeout):
     save_frame(result, "daily_refine_result")
     panel = await_frame(
         device,
-        lambda shot: classify(shot, templates)[0] == REFINE_PANEL and device.game_has_focus(),
+        lambda shot: classify(shot, templates)[0] in (REFINE_PANEL, REFINE_FINISHED_PANEL) and device.game_has_focus(),
         "精炼已完成，但未确认精炼面板的返回入口。",
         timeout=timeout,
     )
-    _, offset = classify(panel, templates)
+    state, offset = classify(panel, templates)
+    if state == REFINE_FINISHED_PANEL:
+        offset = (0, 0)
     EXIT_REFINE_PANEL.execute(device, offset)
     return wait_for(EQUIPMENT, "精炼已完成，但返回后未识别到装备列表。")
 
@@ -492,7 +582,7 @@ def return_home_from_daily(device, templates, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("flows", nargs="+", choices=(*FLOWS, "all"), help="Runs flows in the listed order")
+    parser.add_argument("flows", nargs="+", choices=(*FLOWS, *FLOW_SEQUENCES), help="Runs flows in the listed order")
     parser.add_argument("--serial", help="Select an authorized ADB device")
     parser.add_argument("--cold-start", action="store_true", help="Restart BD2 before the login flow")
     parser.add_argument("--timeout", type=int, default=120, help="Maximum seconds per flow")
@@ -501,7 +591,7 @@ def main():
         parser.error("--timeout must be at least 1")
     if "all" in args.flows and args.flows != ["all"]:
         parser.error("Run all by itself or list individual flows")
-    flow_names = ["login", "daily"] if args.flows == ["all"] else args.flows
+    flow_names = [step for name in args.flows for step in FLOW_SEQUENCES.get(name, (name,))]
     if args.cold_start and flow_names[0] != "login":
         parser.error("--cold-start requires login first or all")
 

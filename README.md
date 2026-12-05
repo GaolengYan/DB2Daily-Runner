@@ -4,6 +4,8 @@
 
 ## Web 控制面板
 
+双击项目目录中的 `start-web.cmd` 启动面板。服务运行时保持打开的窗口，关闭窗口即可停止服务。
+
 在项目目录的 PowerShell 运行：
 
 ```powershell
@@ -39,6 +41,12 @@
 # 依次进入「我的小屋」和「公会」，每次都返回主界面
 .\.venv\Scripts\python.exe .\bd2_flow.py cabin guild
 
+# 领取普通邮箱中的邮件并返回主界面
+.\.venv\Scripts\python.exe .\bd2_flow.py mail
+
+# 镜中之战，40 倍自动战斗一次
+.\.venv\Scripts\python.exe .\bd2_flow.py mirror
+
 # 从主界面执行一次每日精炼
 .\.venv\Scripts\python.exe .\bd2_flow.py daily-refine
 
@@ -47,6 +55,9 @@
 
 # 进入背包一次，依次做精炼和分解
 .\.venv\Scripts\python.exe .\bd2_flow.py daily-equipment
+
+# 登录、小屋、公会、装备任务、镜中之战、每日结算一键进行
+.\.venv\Scripts\python.exe .\bd2_flow.py daily-routine
 
 # 从游戏冷启动，依次跑通两段流程
 .\.venv\Scripts\python.exe .\bd2_flow.py all --cold-start
