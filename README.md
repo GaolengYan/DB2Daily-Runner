@@ -44,6 +44,9 @@
 # 领取普通邮箱中的邮件并返回主界面
 .\.venv\Scripts\python.exe .\bd2_flow.py mail
 
+# 检查各通行证并领取任务奖励
+.\.venv\Scripts\python.exe .\bd2_flow.py pass
+
 # 镜中之战，40 倍自动战斗一次
 .\.venv\Scripts\python.exe .\bd2_flow.py mirror
 
@@ -56,7 +59,7 @@
 # 进入背包一次，依次做精炼和分解
 .\.venv\Scripts\python.exe .\bd2_flow.py daily-equipment
 
-# 登录、小屋、公会、装备任务、镜中之战、每日结算一键进行
+# 登录、小屋、公会、装备任务、镜中之战、每日结算、通行证任务奖励、领取邮件
 .\.venv\Scripts\python.exe .\bd2_flow.py daily-routine
 
 # 从游戏冷启动，依次跑通两段流程

@@ -20,13 +20,15 @@ from bd2_steps import (
     GROWTH_CHECK_IN, GUILD, GUILD_CHECK_IN, HOME, HOME_NOTICES, LOGIN_BONUS, LOGIN_FLOW, PURCHASE_ERROR,
     RESOURCE_UPDATE, RETURN_HOME_FLOW, TITLE, RANK_PROMOTION, REFINE_FINISHED_PANEL, WifiRequired, await_frame,
     MAIL, MAIL_EMPTY, MAIL_CLAIM_BUTTON, MAIL_FLOW, CLAIM_MAIL, RETURN_FROM_MAIL,
+    PASS, PASS_FLOW, PASS_TASK_ICON, PASS_CLAIM_BUTTON, RETURN_FROM_PASS,
 )
 from bd2_steps import (
     CHALLENGES, MIRROR_FLOW, MIRROR_LOBBY, MIRROR_AUTO, MIRROR_MULTIPLIER,
     MIRROR_SUMMARY, MIRROR_RESULT, MIRROR_FORTY, MIRROR_ONCE, GO_MIRROR_FIELD,
     OPEN_MIRROR_AUTO, OPEN_MULTIPLIER, MAX_MULTIPLIER, CONFIRM_MULTIPLIER,
     MIN_MIRROR_BATTLES, START_MIRROR_BATTLE, CLOSE_MIRROR_SUMMARY, LEAVE_MIRROR_RESULT,
-    DISMISS_RANK_PROMOTION, ENTER_HOME, MIRROR_ENTRY,
+    DISMISS_RANK_PROMOTION, DISMISS_RANK_DEMOTION, DISMISS_SEASON_REWARD,
+    RANK_DEMOTION, SEASON_REWARD, ENTER_HOME, MIRROR_ENTRY, FIRST_R_MARKED,
 )
 from bd2_steps import (
     ADD_ENHANCE_BUDGET, CLOSE_ENHANCE_RESULT, ENHANCE_ATTEMPTS_MAX, ENHANCE_AUTO_ON,
@@ -62,6 +64,8 @@ ANCHORS = {
     PURCHASE_ERROR: Anchor((913, 356, 1486, 612), 0.84),
     RESOURCE_UPDATE: Anchor((1010, 176, 1390, 314), 0.91),
     RANK_PROMOTION: Anchor((1115, 851, 1287, 896), 0.91),
+    RANK_DEMOTION: Anchor((1115, 851, 1287, 896), 0.91),
+    SEASON_REWARD: Anchor((1528, 67, 1820, 151), 0.92),
     GROWTH_CHECK_IN: Anchor((430, 494, 828, 570), 0.89),
     ANNIVERSARY_CHECK_IN: Anchor((476, 316, 948, 624), 0.89),
     LOGIN_BONUS: Anchor((431, 558, 704, 819), 0.89),
@@ -75,6 +79,7 @@ ANCHORS = {
     REFINE_FINISHED_PANEL: Anchor((1390, 947, 1550, 991), 0.92),
     REFINE_DETAIL: Anchor((1742, 810, 1870, 854), 0.92),
     MAIL: Anchor((342, 43, 618, 112), 0.91, white_cutoff=180),
+    PASS: Anchor((350, 43, 570, 110), 0.91, white_cutoff=180),
     CHALLENGES: Anchor((350, 44, 620, 112), 0.91, white_cutoff=180),
     MIRROR_MULTIPLIER: Anchor((980, 205, 1424, 258), 0.93),
     MIRROR_AUTO: Anchor((651, 103, 833, 159), 0.93),
@@ -101,10 +106,13 @@ BUTTON_ANCHORS = {
     REFINE_BUTTON: Anchor((1848, 946, 1924, 988), 0.92),
     MAIL_EMPTY: Anchor((1406, 572, 1648, 616), 0.90),
     MAIL_CLAIM_BUTTON: Anchor((1975, 947, 2110, 985), 0.90),
+    PASS_TASK_ICON: Anchor((2115, 711, 2182, 782), 0.85, white_cutoff=180),
+    PASS_CLAIM_BUTTON: Anchor((1851, 851, 1988, 905), 0.90),
     MIRROR_FORTY: Anchor((1618, 220, 1702, 264), 0.92),
     MIRROR_ONCE: Anchor((1108, 762, 1302, 808), 0.92),
     MIRROR_ENTRY: Anchor((386, 178, 598, 225), 0.91),
     FIRST_R: Anchor((1214, 231, 1248, 268), 0.86),
+    FIRST_R_MARKED: Anchor((1214, 231, 1248, 268), 0.86),
     ENHANCE_ZERO: Anchor((1069, 980, 1194, 1020), 0.97),
     ENHANCE_ONE: Anchor((1069, 980, 1194, 1020), 0.97),
     ENHANCE_TARGET_SIX: Anchor((654, 266, 686, 302), 0.96),
@@ -267,6 +275,13 @@ def run_flow(device, templates, flow, timeout, cold_start=False):
             raise
     if flow is MAIL_FLOW:
         return claim_mail(device, templates, frame, timeout)
+    if flow is PASS_FLOW:
+        try:
+            return claim_passes(device, templates, timeout)
+        except RuntimeError:
+            if device.game_has_focus():
+                save_frame(device.screenshot(), "pass_stopped")
+            raise
     if flow.equipment_tasks:
         return run_equipment_tasks(device, templates, timeout, flow.equipment_tasks)
     if flow.return_step is not None:
@@ -352,6 +367,56 @@ def claim_mail(device, templates, frame, timeout):
     return navigate(device, templates, HOME, {MAIL: RETURN_FROM_MAIL}, timeout)
 
 
+def claim_passes(device, templates, timeout):
+    wait_for = equipment_waiter(device, templates, timeout)
+    seen = []
+    for page in range(12):
+        frame = wait_for(PASS, "未识别到通行证页面。")
+        cards = []
+        for y in (145, 305, 465, 625, 785):
+            card = frame[y:y + 110, 250:500]
+            if card.shape[:2] != (110, 250) or np.std(card) < 18:
+                break
+            cards.append((y, card.copy()))
+        if not cards:
+            raise RuntimeError("未识别到通行证列表，请检查页面。")
+        for y, card in cards:
+            if any(cv2.matchTemplate(card, previous, cv2.TM_CCOEFF_NORMED)[0, 0] > 0.97
+                   for previous in seen):
+                continue
+            current = wait_for(PASS, "选择通行证前页面已变化。")
+            if cv2.matchTemplate(current[y:y + 110, 250:500], card, cv2.TM_CCOEFF_NORMED)[0, 0] < 0.95:
+                raise RuntimeError("通行证列表发生变化，请重新运行。")
+            device.tap((380, y + 55))
+            wait_for(PASS, "选择通行证后页面未就绪。")
+            device.tap((2150, 750))
+            frame = wait_for(PASS, "未确认进入通行证任务页面。",
+                             lambda shot: matches_button(shot, templates, PASS_TASK_ICON))
+            if enabled(frame, 1830, 880):
+                if not matches_button(frame, templates, PASS_CLAIM_BUTTON):
+                    raise RuntimeError("未识别到任务页的「全部获得」按钮。")
+                print("领取通行证任务奖励。", flush=True)
+                device.tap((1900, 880))
+                reward = await_frame(device, lambda shot: device.game_has_focus()
+                                     and classify(shot, templates)[0] == DAILY_REWARD,
+                                     "已点击全部获得，但未识别到奖励画面。", timeout=timeout)
+                save_frame(reward, "pass_reward")
+                DISMISS_DAILY_REWARD.execute(device, (0, 0))
+                wait_for(PASS, "关闭奖励后未返回通行证页面。",
+                         lambda shot: matches_button(shot, templates, PASS_TASK_ICON))
+            else:
+                print("该通行证当前没有可领取的任务奖励。", flush=True)
+            seen.append(card)
+        frame = wait_for(PASS, "通行证列表不可见。")
+        before = frame[140:920, 245:540]
+        device.swipe((390, 700), (390, 240), 650)
+        time.sleep(1)
+        after = wait_for(PASS, "滑动通行证列表后页面不可见。")[140:920, 245:540]
+        if np.mean(cv2.absdiff(before, after)) < 3:
+            return navigate(device, templates, HOME, {PASS: RETURN_FROM_PASS}, timeout)
+    raise RuntimeError("通行证列表滚动次数过多，请检查列表。")
+
+
 def mirror_battle(device, templates, timeout):
     wait_for = equipment_waiter(device, templates, timeout)
     GO_MIRROR_FIELD.execute(device, (0, 0))
@@ -382,7 +447,8 @@ def mirror_battle(device, templates, timeout):
     return navigate(
         device, templates, HOME,
         {MIRROR_SUMMARY: CLOSE_MIRROR_SUMMARY, MIRROR_RESULT: LEAVE_MIRROR_RESULT,
-         RANK_PROMOTION: DISMISS_RANK_PROMOTION, FIELD: ENTER_HOME},
+         RANK_PROMOTION: DISMISS_RANK_PROMOTION, RANK_DEMOTION: DISMISS_RANK_DEMOTION,
+         SEASON_REWARD: DISMISS_SEASON_REWARD, FIELD: ENTER_HOME},
         timeout,
     )
 
@@ -436,7 +502,7 @@ def apply_equipment_filter(device, wait_for, options, exclude_worn=False):
         return red - blue > 60
 
     def filter_ready(shot):
-        return (all(selected(shot, step) for step in options) and enabled(shot, 1750, 956)
+        return (all(selected(shot, step) for step in options)
                 and (not exclude_worn or not worn_checked(shot)))
 
     wait_for(EQUIPMENT_FILTER, "未识别到装备筛选面板。")
@@ -455,7 +521,12 @@ def apply_equipment_filter(device, wait_for, options, exclude_worn=False):
         SAVE_EQUIPMENT_FILTER.execute(device, (0, 0))
         wait_for(EQUIPMENT_FILTER, "未确认筛选已保存。",
                  lambda shot: filter_ready(shot) and not enabled(shot, 1520, 956))
-    CONFIRM_EQUIPMENT_FILTER.execute(device, (0, 0))
+    frame = wait_for(EQUIPMENT_FILTER, "未核对到筛选条件。", filter_ready)
+    if enabled(frame, 1750, 956):
+        CONFIRM_EQUIPMENT_FILTER.execute(device, (0, 0))
+    else:
+        print("筛选条件已应用，关闭筛选面板。", flush=True)
+        device.tap((1950, 90))
 
 
 def refine_equipment(device, templates, timeout):
@@ -523,10 +594,12 @@ def dismantle_equipment(device, templates, timeout):
 
     apply_equipment_filter(device, wait_for, (FILTER_R,), exclude_worn=True)
     wait_for(EQUIPMENT, "没找到未穿戴的 R 装备。",
-             lambda shot: matches(shot, FILTER_APPLIED) and matches(shot, FIRST_R))
+             lambda shot: matches(shot, FILTER_APPLIED)
+             and (matches(shot, FIRST_R) or matches(shot, FIRST_R_MARKED)))
     OPEN_ENHANCE.execute(device, (0, 0))
     wait_for(ENHANCE_SELECT, "未确认强化列表从 0 件开始，或首件装备不是 R。",
-             lambda shot: matches(shot, ENHANCE_ZERO) and matches(shot, FIRST_R))
+             lambda shot: matches(shot, ENHANCE_ZERO)
+             and (matches(shot, FIRST_R) or matches(shot, FIRST_R_MARKED)))
     SELECT_FIRST_ENHANCE.execute(device, (0, 0))
     wait_for(ENHANCE_SELECT, "未确认只选中一件装备。", lambda shot: matches(shot, ENHANCE_ONE))
     OPEN_ENHANCE_SETTINGS.execute(device, (0, 0))

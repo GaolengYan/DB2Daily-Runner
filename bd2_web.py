@@ -36,6 +36,7 @@ LABELS = {
     "cabin": "我的小屋",
     "guild": "公会",
     "mail": "领取邮件",
+    "pass": "领取通行证任务奖励",
     "mirror": "镜中之战",
     "daily-refine": "每日精炼任务",
     "daily-dismantle": "每日分解装备任务",
