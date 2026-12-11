@@ -1,7 +1,6 @@
 """Run Brown Dust 2 navigation flows over USB ADB."""
 
 import argparse
-import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +13,7 @@ import cv2
 import numpy as np
 
 from bd2_crystals import select_lowest_crystal_cave
+from bd2_device import Device, LANDSCAPE_SIZE
 from bd2_steps import (
     ANNIVERSARY_CHECK_IN, CABIN, CRYSTAL_PANEL, DAILY, DAILY_FLOW, DAILY_PROCEED_BUTTON, DAILY_PROGRESS,
     DAILY_REWARD, DISMISS_DAILY_REWARD, FIELD, FLOWS, FLOW_SEQUENCES,
@@ -44,12 +44,10 @@ from bd2_steps import (
     REFINE_FILTER_OPTIONS, REFINE_ONCE, REFINE_PANEL, RESET_EQUIPMENT_FILTER, SAVE_EQUIPMENT_FILTER,
 )
 from bd2_sweeps import apply_sweep_settings, load_settings, load_sweep_templates, split_glyphs, wait_for_sweep_rows
-from m0_check import CAPTURE_DIR, GAME_PACKAGE, run_adb, select_device
+from m0_check import CAPTURE_DIR, select_device
 
 
-GAME_ACTIVITY = f"{GAME_PACKAGE}/com.unity3d.player.UnityPlayerActivity"
 ASSET_DIR = Path(__file__).resolve().parent / "assets" / "navigation"
-LANDSCAPE_SIZE = (1080, 2400)
 SEARCH_MARGIN = 18
 WIFI_REQUIRED_EXIT = 3
 
@@ -58,6 +56,7 @@ class Anchor:
     bounds: tuple[int, int, int, int]
     minimum_score: float
     white_cutoff: int | None = None
+    blur_sigma: float = 0
 
 
 ANCHORS = {
@@ -95,7 +94,7 @@ ANCHORS = {
     CABIN: Anchor((237, 44, 613, 109), 0.91, white_cutoff=190),
     GUILD: Anchor((237, 44, 526, 109), 0.91, white_cutoff=190),
     DAILY: Anchor((353, 45, 636, 113), 0.85),
-    HOME: Anchor((194, 358, 304, 465), 0.85, white_cutoff=235),
+    HOME: Anchor((194, 358, 304, 465), 0.85, white_cutoff=235, blur_sigma=1),
     FIELD: Anchor((2010, 41, 2255, 124), 0.80),
     STORY_FIELD: Anchor((2194, 62, 2246, 116), 0.87, white_cutoff=221),
     TITLE: Anchor((1558, 744, 2131, 825), 0.80),
@@ -123,14 +122,22 @@ BUTTON_ANCHORS = {
     ENHANCE_AUTO_ON: Anchor((1665, 767, 1743, 813), 0.96),
     ENHANCE_RESULT_ONE: Anchor((809, 361, 1574, 409), 0.95),
 }
+REQUIRED_BUTTONS = {CHALLENGES: MIRROR_ENTRY, STORY_FIELD: STORY_MOVEMENT}
+
+
+def prepare_anchor(gray, anchor):
+    if anchor.white_cutoff is not None:
+        gray = cv2.inRange(gray, anchor.white_cutoff, 255)
+    # Lightly smooth hard mask edges where a resize can move thin strokes.
+    if anchor.blur_sigma:
+        gray = cv2.GaussianBlur(gray, (0, 0), anchor.blur_sigma)
+    return gray
 
 
 def match_anchor(gray, anchor, template, horizontal_margin=SEARCH_MARGIN):
     x1, y1, x2, y2 = anchor.bounds
     area = gray[y1 - SEARCH_MARGIN:y2 + SEARCH_MARGIN, x1 - horizontal_margin:x2 + horizontal_margin]
-    if anchor.white_cutoff is not None:
-        area = cv2.inRange(area, anchor.white_cutoff, 255)
-    scores = cv2.matchTemplate(area, template, cv2.TM_CCOEFF_NORMED)
+    scores = cv2.matchTemplate(prepare_anchor(area, anchor), template, cv2.TM_CCOEFF_NORMED)
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
     return score, (x - horizontal_margin, y - SEARCH_MARGIN)
 
@@ -141,17 +148,15 @@ def classify(frame, templates):
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     for state, anchor in ANCHORS.items():
         score, offset = match_anchor(gray, anchor, templates[state])
-        if score >= anchor.minimum_score:
-            if state == CHALLENGES:
-                entry_score, _ = match_anchor(gray, BUTTON_ANCHORS[MIRROR_ENTRY], templates[MIRROR_ENTRY])
-                if entry_score < BUTTON_ANCHORS[MIRROR_ENTRY].minimum_score:
-                    continue
-            if state == STORY_FIELD:
-                movement = BUTTON_ANCHORS[STORY_MOVEMENT]
-                movement_score, _ = match_anchor(gray, movement, templates[STORY_MOVEMENT])
-                if movement_score < movement.minimum_score:
-                    continue
-            return state, offset
+        if score < anchor.minimum_score:
+            continue
+        if state in REQUIRED_BUTTONS:
+            button = REQUIRED_BUTTONS[state]
+            button_anchor = BUTTON_ANCHORS[button]
+            button_score, _ = match_anchor(gray, button_anchor, templates[button])
+            if button_score < button_anchor.minimum_score:
+                continue
+        return state, offset
     return None, (0, 0)
 
 
@@ -163,60 +168,11 @@ def load_templates():
         x1, y1, x2, y2 = anchor.bounds
         if template is None or template.shape != (y2 - y1, x2 - x1):
             raise RuntimeError(f"Invalid navigation template: {path}")
-        if anchor.white_cutoff is not None:
-            template = cv2.inRange(template, anchor.white_cutoff, 255)
-            if np.ptp(template) == 0:
-                raise RuntimeError(f"No contrasting detail in navigation template: {path}")
+        template = prepare_anchor(template, anchor)
+        if np.ptp(template) == 0:
+            raise RuntimeError(f"No contrasting detail in navigation template: {path}")
         templates[state] = template
     return templates
-
-
-class Device:
-    def __init__(self, adb_path, serial):
-        self.adb_path = adb_path
-        self.serial = serial
-
-    def adb(self, *args):
-        return run_adb(self.adb_path, "-s", self.serial, *args)
-
-    def game_has_focus(self):
-        windows = self.adb("shell", "dumpsys", "window", "displays").decode(errors="replace")
-        return bool(re.search(rf"mCurrentFocus=Window\{{\S+\s+u\d+\s+{re.escape(GAME_PACKAGE)}/", windows))
-
-    def uses_wifi(self):
-        networks = self.adb("shell", "dumpsys", "connectivity").decode(errors="replace")
-        active = re.search(r"(?m)^Active default network:\s*(\d+)", networks)
-        if not active:
-            return False
-        for line in networks.splitlines():
-            if "NetworkAgentInfo" in line and f"network{{{active[1]}}}" in line:
-                transport = re.search(r"\bTransports:\s*(.*?)\s+Capabilities:", line)
-                return bool(transport and re.search(r"\bWIFI\b", transport[1]) and re.search(r"\bVALIDATED\b", line))
-        return False
-
-    def launch(self, cold_start=False):
-        if cold_start:
-            self.adb("shell", "am", "force-stop", GAME_PACKAGE)
-        elif self.game_has_focus():
-            return
-        print("Launching Brown Dust 2.", flush=True)
-        self.adb("shell", "am", "start", "-W", "-n", GAME_ACTIVITY)
-
-    def screenshot(self):
-        png = self.adb("exec-out", "screencap", "-p")
-        frame = cv2.imdecode(np.frombuffer(png, dtype=np.uint8), cv2.IMREAD_COLOR) if png else None
-        if frame is None:
-            raise RuntimeError("ADB did not return a decodable screenshot.")
-        return frame
-
-    def tap(self, point):
-        # A short stationary touch also worked when a zero-duration tap did not register.
-        self.swipe(point, point, 120)
-
-    def swipe(self, start, end, duration):
-        if not self.game_has_focus():
-            raise RuntimeError("BD2 lost focus before touch input. Unlock the phone and return to the game.")
-        self.adb("shell", "input", "touchscreen", "swipe", *map(str, (*start, *end, duration)))
 
 
 def save_frame(frame, label):

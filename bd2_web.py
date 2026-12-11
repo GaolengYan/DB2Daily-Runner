@@ -13,7 +13,8 @@ from pathlib import Path
 from threading import Lock, Thread
 from urllib.parse import parse_qs, urlsplit
 
-from bd2_flow import WIFI_REQUIRED_EXIT, Device
+from bd2_device import Device
+from bd2_flow import WIFI_REQUIRED_EXIT
 from bd2_steps import FLOWS, FLOW_SEQUENCES, WifiRequired
 from bd2_sweeps import RESOURCE_PER_SWEEP, RICE_LIMIT, TORCH_LIMIT, load_settings, save_settings
 from m0_check import GAME_PACKAGE, run_adb
@@ -190,6 +191,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path in STATIC:
             name, content_type = STATIC[url.path]
             self.send_data(200, (ROOT / "web" / name).read_bytes(), content_type)
+        elif url.path == "/api/health":
+            self.send_json(200, {"service": "bd2-daily-runner"})
         elif url.path == "/api/status":
             try:
                 self.send_json(200, device_status())
