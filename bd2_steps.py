@@ -8,6 +8,8 @@ PURCHASE_ERROR = "purchase_error"
 RESOURCE_UPDATE = "resource_update"
 TITLE = "title"
 FIELD = "mirror_wars"
+STORY_FIELD = "story_field"
+STORY_MOVEMENT = "story_movement"
 RANK_PROMOTION = "rank_promotion"
 RANK_DEMOTION = "rank_demotion"
 SEASON_REWARD = "season_reward"
@@ -107,9 +109,11 @@ ACKNOWLEDGE_PURCHASE_ERROR = TapStep(
 DOWNLOAD_UPDATE = DownloadUpdateStep(RESOURCE_UPDATE, "点击资源更新的「下载」", (1327, 890), max_attempts=1, extra_wait=600)
 START_GAME = TapStep(TITLE, "Touch to Start", (1845, 785), 30)
 ENTER_HOME = TapStep(FIELD, "Open Home from Mirror Wars", (2219, 88), 7)
+ENTER_HOME_FROM_STORY = TapStep(STORY_FIELD, "从剧情地图点击小房子", ENTER_HOME.point, 7)
 DISMISS_RANK_PROMOTION = TapStep(RANK_PROMOTION, "确认段位晋级提示", (1200, 968), 7)
 DISMISS_RANK_DEMOTION = TapStep(RANK_DEMOTION, "确认段位变化提示", (1200, 968), 7)
 DISMISS_SEASON_REWARD = TapStep(SEASON_REWARD, "关闭赛季奖励", (1900, 985), 7)
+DISMISS_MIRROR_NOTICES = (DISMISS_RANK_PROMOTION, DISMISS_RANK_DEMOTION, DISMISS_SEASON_REWARD)
 DISMISS_HOME_POPUPS = tuple(
     TapStep(screen, "点击弹窗外侧空白", (70, 590), retry_after=3, extra_wait=20)
     for screen in (GROWTH_CHECK_IN, ANNIVERSARY_CHECK_IN, LOGIN_BONUS, HOME_NOTICES)
@@ -137,6 +141,7 @@ REFINE_FILTER_OPTIONS = (
     TapStep(EQUIPMENT_FILTER, "筛选分类「专用」", (583, 470)),
     TapStep(EQUIPMENT_FILTER, "筛选级别 UR", (1080, 644)),
     TapStep(EQUIPMENT_FILTER, "筛选稀有度三星", (1080, 817)),
+    TapStep(EQUIPMENT_FILTER, "筛选强化阶段 +9", (1815, 285)),
 )
 SAVE_EQUIPMENT_FILTER = TapStep(EQUIPMENT_FILTER, "保存装备筛选", (1584, 946))
 CONFIRM_EQUIPMENT_FILTER = TapStep(EQUIPMENT_FILTER, "确认装备筛选", (1824, 946))
@@ -156,7 +161,7 @@ ADD_ENHANCE_BUDGET = TapStep(ENHANCE_SETTINGS, "金额上限增加 100,000", (16
 TOGGLE_AUTO_DISMANTLE = TapStep(ENHANCE_SETTINGS, "切换自动分解", (1705, 789))
 ENHANCE_ONCE = TapStep(ENHANCE_SETTINGS, "提交一次强化并自动分解", (1328, 973))
 CLOSE_ENHANCE_RESULT = TapStep(ENHANCE_RESULT, "确认强化与分解结果", (1200, 931), max_attempts=1)
-OPEN_CHALLENGES = TapStep(DAILY, "打开挑战玩法", (263, 375), max_attempts=1)
+OPEN_CHALLENGES = TapStep(DAILY, "打开挑战玩法", (263, 375), retry_after=3)
 GO_MIRROR_FIELD = TapStep(CHALLENGES, "前往镜中之战", (2080, 232), max_attempts=1)
 OPEN_MIRROR_AUTO = TapStep(MIRROR_LOBBY, "打开自动战斗", (1800, 910), max_attempts=1)
 OPEN_MULTIPLIER = TapStep(MIRROR_AUTO, "设置鲜血鸡尾酒消耗量", (1725, 245), max_attempts=1)
@@ -180,9 +185,8 @@ class Flow:
 
 LOGIN_FLOW = Flow(
     HOME,
-    (ACKNOWLEDGE_PURCHASE_ERROR, DOWNLOAD_UPDATE, START_GAME, DISMISS_RANK_PROMOTION,
-     DISMISS_RANK_DEMOTION, DISMISS_SEASON_REWARD,
-     ENTER_HOME, *DISMISS_HOME_POPUPS, RETURN_HOME),
+    (ACKNOWLEDGE_PURCHASE_ERROR, DOWNLOAD_UPDATE, START_GAME, *DISMISS_MIRROR_NOTICES,
+     ENTER_HOME, ENTER_HOME_FROM_STORY, *DISMISS_HOME_POPUPS, RETURN_HOME),
     launch_game=True,
 )
 DAILY_FLOW = Flow(DAILY, (ENTER_DAILY,))

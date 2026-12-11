@@ -27,7 +27,7 @@ from bd2_steps import (
     MIRROR_SUMMARY, MIRROR_RESULT, MIRROR_FORTY, MIRROR_ONCE, GO_MIRROR_FIELD,
     OPEN_MIRROR_AUTO, OPEN_MULTIPLIER, MAX_MULTIPLIER, CONFIRM_MULTIPLIER,
     MIN_MIRROR_BATTLES, START_MIRROR_BATTLE, CLOSE_MIRROR_SUMMARY, LEAVE_MIRROR_RESULT,
-    DISMISS_RANK_PROMOTION, DISMISS_RANK_DEMOTION, DISMISS_SEASON_REWARD,
+    DISMISS_MIRROR_NOTICES, STORY_FIELD, STORY_MOVEMENT,
     RANK_DEMOTION, SEASON_REWARD, ENTER_HOME, MIRROR_ENTRY, FIRST_R_MARKED,
 )
 from bd2_steps import (
@@ -97,9 +97,11 @@ ANCHORS = {
     DAILY: Anchor((353, 45, 636, 113), 0.85),
     HOME: Anchor((194, 358, 304, 465), 0.85, white_cutoff=235),
     FIELD: Anchor((2010, 41, 2255, 124), 0.80),
+    STORY_FIELD: Anchor((2194, 62, 2246, 116), 0.87, white_cutoff=221),
     TITLE: Anchor((1558, 744, 2131, 825), 0.80),
 }
 BUTTON_ANCHORS = {
+    STORY_MOVEMENT: Anchor((310, 658, 554, 899), 0.85, white_cutoff=185),
     DAILY_PROCEED_BUTTON: Anchor((1860, 972, 2020, 1022), 0.90),
     FILTER_APPLIED: Anchor((2058, 112, 2124, 168), 0.90),
     FIRST_UR: Anchor((1200, 232, 1246, 268), 0.80),
@@ -143,6 +145,11 @@ def classify(frame, templates):
             if state == CHALLENGES:
                 entry_score, _ = match_anchor(gray, BUTTON_ANCHORS[MIRROR_ENTRY], templates[MIRROR_ENTRY])
                 if entry_score < BUTTON_ANCHORS[MIRROR_ENTRY].minimum_score:
+                    continue
+            if state == STORY_FIELD:
+                movement = BUTTON_ANCHORS[STORY_MOVEMENT]
+                movement_score, _ = match_anchor(gray, movement, templates[STORY_MOVEMENT])
+                if movement_score < movement.minimum_score:
                     continue
             return state, offset
     return None, (0, 0)
@@ -463,8 +470,8 @@ def claim_passes(device, templates, timeout):
 
 def mirror_battle(device, templates, timeout):
     wait_for = equipment_waiter(device, templates, timeout)
-    GO_MIRROR_FIELD.execute(device, (0, 0))
-    wait_for(FIELD, "未进入镜中之战场景。")
+    dismiss_notices = {step.screen: step for step in DISMISS_MIRROR_NOTICES}
+    navigate(device, templates, FIELD, {CHALLENGES: GO_MIRROR_FIELD, **dismiss_notices}, timeout)
     print("向左下移动进入镜中之战。", flush=True)
     device.swipe((435, 784), (345, 880), 1200)
     wait_for(MIRROR_LOBBY, "移动后未进入镜中之战界面。")
@@ -491,8 +498,7 @@ def mirror_battle(device, templates, timeout):
     return navigate(
         device, templates, HOME,
         {MIRROR_SUMMARY: CLOSE_MIRROR_SUMMARY, MIRROR_RESULT: LEAVE_MIRROR_RESULT,
-         RANK_PROMOTION: DISMISS_RANK_PROMOTION, RANK_DEMOTION: DISMISS_RANK_DEMOTION,
-         SEASON_REWARD: DISMISS_SEASON_REWARD, FIELD: ENTER_HOME},
+         **dismiss_notices, FIELD: ENTER_HOME},
         timeout,
     )
 
