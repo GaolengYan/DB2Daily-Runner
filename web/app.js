@@ -32,6 +32,27 @@ const sweepInputs = sweepNames.map((name) => sweepForm.elements.namedItem(name))
 let sweepLimits;
 let savingSweeps = false;
 
+for (const input of sweepInputs) {
+  const stepper = document.createElement("div");
+  stepper.className = "stepper";
+  input.before(stepper);
+  stepper.append(input);
+  for (const delta of [-1, 1]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.delta = delta;
+    button.textContent = delta < 0 ? "−" : "+";
+    button.setAttribute("aria-label", `${input.labels[0].textContent}${delta < 0 ? "减少" : "增加"}一次`);
+    button.addEventListener("click", () => {
+      if (delta < 0) input.stepDown();
+      else input.stepUp();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (delta < 0) stepper.prepend(button);
+    else stepper.append(button);
+  }
+}
+
 function buttons() {
   $("launch").disabled = !usbReady || game === "foreground" || running || starting;
   $("run").disabled = !usbReady || running || starting ||
@@ -125,6 +146,10 @@ async function start(action) {
 }
 
 async function pollDevice() {
+  const now = new Date();
+  const today = $("today");
+  today.textContent = now.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
+  today.dateTime = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
   await refreshStatus();
   setTimeout(pollDevice, 2300);
 }
@@ -142,11 +167,21 @@ function sweepSettings() {
   const { riceLimit, torchLimit, resourcePerSweep } = sweepLimits;
   const fieldsValid = sweepInputs.every((input) => input.validity.valid);
   const valid = fieldsValid && rice <= riceLimit && torch <= torchLimit;
-  for (const [id, selected, limit, unit] of [["rice-budget", rice, riceLimit, "米饭"], ["torch-budget", torch, torchLimit, "火把"]]) {
-    $(id).textContent = Number.isFinite(selected)
-      ? `${selected} / ${limit} 次 · ${selected * resourcePerSweep} / ${limit * resourcePerSweep} ${unit}`
-      : `每次 ${resourcePerSweep} ${unit} · 最多 ${limit} 次`;
-    $(id).dataset.tone = selected > limit || selected < 0 ? "bad" : "";
+  for (const [group, selected, limit, unit] of [["rice", rice, riceLimit, "米饭"], ["torch", torch, torchLimit, "火把"]]) {
+    const budget = $(`${group}-budget`);
+    const meter = $(`${group}-meter`);
+    const amount = Number.isFinite(selected) ? selected * resourcePerSweep : "—";
+    budget.textContent = `${Number.isFinite(selected) ? selected : "—"} / ${limit} 次`;
+    budget.title = `每次消耗 ${resourcePerSweep} ${unit}，最多 ${limit} 次。`;
+    $(`${group}-cost`).textContent = `${amount} / ${limit * resourcePerSweep}`;
+    budget.setAttribute("aria-label", `${unit}扫荡 ${budget.textContent}，用量 ${amount} / ${limit * resourcePerSweep}`);
+    meter.max = limit;
+    meter.value = Number.isFinite(selected) ? selected : 0;
+    meter.dataset.tone = budget.dataset.tone = selected > limit || selected < 0 ? "bad" : "";
+  }
+  for (const input of sweepInputs) {
+    input.previousElementSibling.disabled = input.valueAsNumber <= Number(input.min);
+    input.nextElementSibling.disabled = input.valueAsNumber >= Number(input.max);
   }
   $("save-sweep").disabled = savingSweeps || !valid;
   return valid ? Object.fromEntries(sweepNames.map((name, index) => [name, values[index]])) : null;

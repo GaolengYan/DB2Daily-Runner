@@ -111,7 +111,7 @@ DISMISS_RANK_PROMOTION = TapStep(RANK_PROMOTION, "确认段位晋级提示", (12
 DISMISS_RANK_DEMOTION = TapStep(RANK_DEMOTION, "确认段位变化提示", (1200, 968), 7)
 DISMISS_SEASON_REWARD = TapStep(SEASON_REWARD, "关闭赛季奖励", (1900, 985), 7)
 DISMISS_HOME_POPUPS = tuple(
-    TapStep(screen, "点击弹窗外侧空白", (70, 590), retry_after=3)
+    TapStep(screen, "点击弹窗外侧空白", (70, 590), retry_after=3, extra_wait=20)
     for screen in (GROWTH_CHECK_IN, ANNIVERSARY_CHECK_IN, LOGIN_BONUS, HOME_NOTICES)
 )
 RETURN_HOME = TapStep(DAILY, "Return from Daily Collection to Home", (258, 76), 7)

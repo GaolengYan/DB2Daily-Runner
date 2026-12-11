@@ -223,15 +223,30 @@ def save_frame(frame, label):
     print(f"Saved {path}", flush=True)
 
 
-def navigate(device, templates, target, actions, timeout):
+def navigate(device, templates, target, actions, timeout, *, login_started=None):
     deadline = time.monotonic() + timeout
     last_state = None
     attempts = 0
     next_tap = 0.0
     frame = None
+    next_login_notice = login_started + 30 if login_started is not None else None
+    update_wait_notice = None
     while time.monotonic() < deadline:
         frame = device.screenshot()
         state, offset = classify(frame, templates)
+        if next_login_notice is not None:
+            now = time.monotonic()
+            if state is not None:
+                next_login_notice = None
+            elif now >= next_login_notice:
+                print(f"正在等待游戏登录界面，已等待 {int(now - login_started)} 秒。", flush=True)
+                next_login_notice = now + 30
+        if update_wait_notice is not None and state in (None, RESOURCE_UPDATE):
+            if time.monotonic() >= update_wait_notice:
+                print("资源更新或游戏加载中，继续等待。", flush=True)
+                update_wait_notice = time.monotonic() + 30
+        elif state is not None and state != RESOURCE_UPDATE:
+            update_wait_notice = None
         if state == target and device.game_has_focus():
             print(f"Reached {target}.", flush=True)
             return frame
@@ -250,6 +265,8 @@ def navigate(device, templates, target, actions, timeout):
                         save_frame(frame, "waiting_wifi")
                     raise
                 attempts += 1
+                if state == RESOURCE_UPDATE:
+                    update_wait_notice = time.monotonic() + 30
                 next_tap = time.monotonic() + step.retry_after
                 deadline = max(deadline, time.monotonic() + step.extra_wait)
         time.sleep(0.5)
@@ -260,12 +277,14 @@ def navigate(device, templates, target, actions, timeout):
 
 
 def run_flow(device, templates, flow, timeout, cold_start=False):
+    login_started = None
     if flow.launch_game:
+        login_started = time.monotonic()
         device.launch(cold_start)
     elif not device.game_has_focus():
         raise RuntimeError("Put BD2 in the foreground, or run the login flow first.")
     actions = {step.screen: step for step in flow.steps}
-    frame = navigate(device, templates, flow.target, actions, timeout)
+    frame = navigate(device, templates, flow.target, actions, timeout, login_started=login_started)
     if flow is MIRROR_FLOW:
         try:
             return mirror_battle(device, templates, timeout)
@@ -350,20 +369,44 @@ def finish_daily_proceed(device, templates, timeout):
 
 
 def claim_mail(device, templates, frame, timeout):
+    def can_claim(shot):
+        return matches_button(shot, templates, MAIL_CLAIM_BUTTON) and enabled(shot, 1940, 970)
+
+    def claim_finished(shot):
+        state = classify(shot, templates)[0]
+        finished = state == DAILY_REWARD or (state == MAIL and matches_button(shot, templates, MAIL_EMPTY))
+        return finished and device.game_has_focus()
+
     if matches_button(frame, templates, MAIL_EMPTY):
         print("普通邮箱没有待领取邮件。", flush=True)
     else:
-        if not matches_button(frame, templates, MAIL_CLAIM_BUTTON) or not enabled(frame, 1940, 970):
+        if not can_claim(frame):
             raise RuntimeError("未识别到可用的邮件「全部领取」按钮。")
-        CLAIM_MAIL.execute(device, (0, 0))
-        result = await_frame(
-            device, lambda shot: device.game_has_focus() and classify(shot, templates)[0] == DAILY_REWARD,
-            "已点击全部领取，但未看到奖励画面，请核对邮箱。", timeout=timeout,
-        )
-        save_frame(result, "mail_reward")
-        DISMISS_DAILY_REWARD.execute(device, (0, 0))
-        await_frame(device, lambda shot: device.game_has_focus() and classify(shot, templates)[0] == MAIL,
-                    "关闭邮件奖励后未返回邮箱。", timeout=timeout)
+        for attempt in range(2):
+            CLAIM_MAIL.execute(device, (0, 0))
+            try:
+                result = await_frame(
+                    device, claim_finished, "已点击全部领取，但未确认邮件领取结果。", timeout=timeout,
+                )
+                break
+            except RuntimeError:
+                if not device.game_has_focus():
+                    raise
+                frame = device.screenshot()
+                save_frame(frame, "mail_claim_timeout")
+                if claim_finished(frame):
+                    result = frame
+                    break
+                if attempt or classify(frame, templates)[0] != MAIL or not can_claim(frame):
+                    raise
+                print("普通邮箱仍有可领取邮件，再试一次。", flush=True)
+        if classify(result, templates)[0] == DAILY_REWARD:
+            save_frame(result, "mail_reward")
+            DISMISS_DAILY_REWARD.execute(device, (0, 0))
+            await_frame(device, lambda shot: device.game_has_focus() and classify(shot, templates)[0] == MAIL,
+                        "关闭邮件奖励后未返回邮箱。", timeout=timeout)
+        else:
+            print("普通邮箱已清空。", flush=True)
     return navigate(device, templates, HOME, {MAIL: RETURN_FROM_MAIL}, timeout)
 
 
@@ -387,6 +430,7 @@ def claim_passes(device, templates, timeout):
             current = wait_for(PASS, "选择通行证前页面已变化。")
             if cv2.matchTemplate(current[y:y + 110, 250:500], card, cv2.TM_CCOEFF_NORMED)[0, 0] < 0.95:
                 raise RuntimeError("通行证列表发生变化，请重新运行。")
+            print(f"检查第 {len(seen) + 1} 个通行证。", flush=True)
             device.tap((380, y + 55))
             wait_for(PASS, "选择通行证后页面未就绪。")
             device.tap((2150, 750))
