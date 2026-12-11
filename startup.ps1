@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $pythonProbe = 'import sys, struct; sys.exit(sys.version_info[:2] != (3, 10) or struct.calcsize(''P'') != 8)'
 $venvPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
-$repoUrl = 'https://github.com/GaolengYan/DB2Daily'
+$repoUrl = 'https://github.com/GaolengYan/DB2Daily-Runner'
 $panelUrl = "http://127.0.0.1:$Port"
 
 function Find-Python310 {
@@ -114,7 +114,7 @@ function Show-UpdateStatus {
     $ErrorActionPreference = 'Continue'
     $git = Get-Command git.exe -ErrorAction SilentlyContinue
     if (-not $git -or -not (Test-Path -LiteralPath '.git')) {
-        Write-Host "ZIP 下载版请登录 GitHub 查看更新。通过 Git 克隆此私有仓库后可自动比较版本。$repoUrl"
+        Write-Host "ZIP 下载版可在 GitHub 仓库查看更新。使用 Git 克隆后可自动比较版本。$repoUrl"
         return
     }
 
@@ -123,7 +123,7 @@ function Show-UpdateStatus {
     try {
         $remote = & $git.Source -c http.lowSpeedLimit=1 -c http.lowSpeedTime=8 ls-remote --exit-code "$repoUrl.git" refs/heads/main 2>$null
         if ($LASTEXITCODE -ne 0 -or -not $remote) {
-            Write-Warning '暂时无法检查 GitHub。请检查网络或 GitHub 登录权限，本地仍可启动。'
+            Write-Warning '暂时无法检查 GitHub。请检查网络连接，本地仍可启动。'
             return
         }
         $head = & $git.Source rev-parse HEAD
